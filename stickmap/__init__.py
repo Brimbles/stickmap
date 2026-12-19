@@ -1,0 +1,1 @@
+"""StickMap package."""
