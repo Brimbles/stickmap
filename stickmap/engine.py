@@ -247,7 +247,7 @@ class Engine:
         return mc in self.phys.get(ms, ())
 
     def _control(self, side, ctl, down, t):
-        self._event(('phys', side, ctl, down))
+        self._event(('phys', side, ctl, down, self._modifier_down()))
         if down:
             self.phys[side].add(ctl)
         else:

@@ -8,6 +8,7 @@ from gi.repository import Pango, PangoCairo
 from .model import (SIDES, SIDE_NAME, GROUPS, BUTTON_LABEL, AXIS_LABEL, LAYERS, GESTURES,
                     slot, effective_layer, axis_cfg, short_label, BUTTON_IDS, AXIS_IDS)
 from .sc import CAT_COLORS
+from .stickart import draw_stick
 
 DARK = dict(bg=(0.07, 0.08, 0.10), panel=(0.10, 0.11, 0.14), box=(0.14, 0.16, 0.20), boxline=(0.27, 0.30, 0.37),
             text=(0.90, 0.92, 0.95), dim=(0.55, 0.58, 0.65), accent=(1.0, 0.66, 0.15), grip=(0.22, 0.24, 0.29),
@@ -17,9 +18,9 @@ LIGHT = dict(bg=(1, 1, 1), panel=(0.97, 0.97, 0.98), box=(1, 1, 1), boxline=(0.7
              gripline=(0.55, 0.57, 0.62), live=(0.0, 0.6, 0.3), sel=(0.1, 0.4, 0.9), catk=0.72)
 
 # control anchors on the grip drawing (right stick; left stick is mirrored)
-ANCHOR = {'A1': (0.55, 0.075), 'A4': (0.76, 0.13), 'A3': (0.73, 0.27), 'C1': (0.70, 0.41), 'ENC': (0.75, 0.88),
-          'B1': (0.40, 0.10), 'A2': (0.50, 0.20), 'RT': (0.30, 0.21), 'TRIG': (0.26, 0.33), 'D1': (0.33, 0.50),
-          'F': (0.36, 0.87), 'AX': (0.52, 0.66)}
+ANCHOR = {'A1': (0.55, 0.075), 'A4': (0.76, 0.13), 'A3': (0.73, 0.27), 'C1': (0.70, 0.41), 'ENC': (0.75, 0.915),
+          'B1': (0.40, 0.10), 'A2': (0.50, 0.20), 'RT': (0.25, 0.21), 'TRIG': (0.14, 0.355), 'D1': (0.23, 0.508),
+          'F': (0.36, 0.845), 'AX': (0.50, 0.66)}
 OUTER = ['A1', 'A4', 'A3', 'C1', 'ENC']
 INNER = ['B1', 'A2', 'RT', 'TRIG', 'D1', 'F', 'AX']
 GROUP = {g[0]: g for g in GROUPS}
@@ -247,8 +248,9 @@ def draw_panel(cr, x, y, w, h, side, profile, cat, theme=DARK, live=None, sel=No
         xin, xout = x + w - margin - colw, x + margin
     gx, gw = x + w * 0.5 - w * 0.13, w * 0.26
     gy, gh = top + avail * 0.03, min(avail * 0.9, gw * 3.4)
-    P = draw_grip(cr, gx, gy, gw, gh, side, theme)
     down = (live or {}).get('down', {}).get(side, set())
+    lit = {g[0] for g in GROUPS if any(c in down for c in g[2])}
+    P = draw_stick(cr, gx, gy, gw, gh, side, theme, lit)
     pad = fs * 0.55
 
     for col, xcol in ((OUTER, xout), (INNER, xin)):
@@ -272,7 +274,7 @@ def draw_panel(cr, x, y, w, h, side, profile, cat, theme=DARK, live=None, sel=No
             cr.line_to(midx, ey)
             cr.line_to(ax, ay)
             cr.stroke()
-            cr.arc(ax, ay, max(3, gw * 0.03), 0, 2 * math.pi)
+            cr.arc(ax, ay, max(2, gw * 0.012), 0, 2 * math.pi)
             cr.set_source_rgb(*(theme['live'] if is_live else theme['accent']))
             cr.fill()
             # box

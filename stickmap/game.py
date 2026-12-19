@@ -5,10 +5,35 @@ from collections import deque
 import numpy as np
 import cairo
 from .sc import CAT_COLORS
-from .model import SIDE_NAME, BUTTON_LABEL
+from .model import SIDE_NAME, BUTTON_LABEL, AXIS_LABEL, AXIS_IDS, slot, effective_layer, axis_cfg
 
 GUN_PREFIX = ('v_attack', 'v_weapon_preset_fire', 'v_weapon_preset_attack', 'v_weapon_trigger')
 OPMODES = ['Guns', 'Missiles', 'Scanning', 'Mining', 'Salvage', 'Quantum']
+
+_V = dict(N=(0, 0, 16), C=(0, 3.0, 4), T=(0, 2.6, -5), L1=(-3, 0, 2), R1=(3, 0, 2), L2=(-3.3, 0.4, -10),
+          R2=(3.3, 0.4, -10), RT=(0, 2.2, -10), B=(0, -2.0, -2), BB=(0, -1.4, -10),
+          Cf=(0, 1.9, 9.5), Lc=(-1.5, 1.7, 3.5), Rc=(1.5, 1.7, 3.5), Ct=(0, 3.25, 3.0))
+_V = {k: np.array(v, float) for k, v in _V.items()}
+HULL = (0.60, 0.64, 0.70)
+DARKER = (0.42, 0.45, 0.50)
+ACCENT = (0.90, 0.50, 0.12)
+GLASS = (0.20, 0.50, 0.70)
+SHIP = [  # (points, colour, double-sided)
+    (('N', 'L1', 'C'), HULL, 0), (('N', 'C', 'R1'), HULL, 0), (('N', 'B', 'L1'), DARKER, 0), (('N', 'R1', 'B'), DARKER, 0),
+    (('C', 'L1', 'T'), HULL, 0), (('L1', 'L2', 'T'), HULL, 0), (('T', 'L2', 'RT'), HULL, 0),
+    (('C', 'T', 'R1'), HULL, 0), (('R1', 'T', 'R2'), HULL, 0), (('T', 'RT', 'R2'), HULL, 0),
+    (('B', 'L1', 'L2'), DARKER, 0), (('B', 'L2', 'BB'), DARKER, 0), (('B', 'R2', 'R1'), DARKER, 0),
+    (('B', 'BB', 'R2'), DARKER, 0), (('L2', 'RT', 'R2'), DARKER, 0), (('L2', 'R2', 'BB'), DARKER, 0),
+    (((-2.8, 0, 1), (-14, -0.4, -7.5), (-13, -0.4, -10), (-3.1, 0.2, -9)), DARKER, 1),
+    (((2.8, 0, 1), (14, -0.4, -7.5), (13, -0.4, -10), (3.1, 0.2, -9)), DARKER, 1),
+    (((-14, -0.4, -7.5), (-15.5, -0.4, -9.5), (-13, -0.4, -10)), ACCENT, 1),
+    (((14, -0.4, -7.5), (15.5, -0.4, -9.5), (13, -0.4, -10)), ACCENT, 1),
+    (((-2.4, 1.6, -4.5), (-3.8, 6.2, -11.5), (-3.2, 6.2, -12.5), (-2.9, 1.2, -10.5)), ACCENT, 1),
+    (((2.4, 1.6, -4.5), (3.8, 6.2, -11.5), (3.2, 6.2, -12.5), (2.9, 1.2, -10.5)), ACCENT, 1),
+    (('Cf', 'Lc', 'Ct'), GLASS, 0), (('Cf', 'Ct', 'Rc'), GLASS, 0),
+]
+SHIP_CENTRE = np.array([0, 0.6, -2.0])
+CAM_TILT = 0.05
 
 
 def rot(axis, ang):
@@ -34,7 +59,8 @@ class Game:
         self.physbox = deque(maxlen=50)
         engine.listeners.append(self.physbox.append)
         self.log = deque(maxlen=9)
-        self.last_phys = ''
+        self.inlog = deque(maxlen=7)   # [text, time, colour]
+        self.axlast = {}
         self.rng = random.Random(7)
         self.reset()
 
@@ -48,7 +74,7 @@ class Game:
         self.nav = False
         self.gear = False
         self.lights = False
-        self.third = False
+        self.third = True   # chase camera; the game's view-cycle action switches to the cockpit
         self.limiter = 1.0
         self.opmode = 0
         self.ready = True
@@ -133,6 +159,75 @@ class Game:
         elif a == 'v_toggle_qdrive_engagement':
             self.opmode = 5
 
+    # ------------------------------------------------------------- input log
+    def _log_input(self, text, mapped=True):
+        self.inlog.append([text, time.monotonic(), mapped])
+
+    @staticmethod
+    def _src_name(src):
+        src = tuple(src)
+        if src and src[0] == 'btn':
+            return 'button %d' % src[1]
+        if src and src[0] == 'hat':
+            return 'hat %s' % {'U': 'up', 'D': 'down', 'L': 'left', 'R': 'right'}.get(src[1], src[1])
+        return ' '.join(str(x) for x in src)
+
+    def _labels(self, es):
+        out = []
+        for e in es:
+            lab = self.cat.label(e['m'], e['a'])
+            if lab not in out:
+                out.append(lab)
+        return out
+
+    def _log_button(self, side, ctl, mod_held=False):
+        en = self.en
+        src = next((k[1:] for k, v in en.src.items() if k[0] == side and v == ctl), None)
+        name = '%s %s (%s)' % (SIDE_NAME[side], self._src_name(src) if src else ctl,
+                               BUTTON_LABEL.get(ctl, ctl).replace(' · ', ' '))
+        prof = en.profile
+        if [side, ctl] == list(prof.get('modifier', [])):
+            self._log_input('%s pressed: this is the modifier button' % name)
+            return
+        layer = 'mod' if mod_held else 'normal'
+        layer = effective_layer(prof, side, ctl, layer)
+        tap = self._labels(slot(prof, side, ctl, layer, 'press'))
+        hold = self._labels(slot(prof, side, ctl, layer, 'hold'))
+        parts = []
+        if tap:
+            parts.append(', '.join(tap))
+        if hold:
+            parts.append('hold: ' + ', '.join(hold))
+        how = ' with modifier' if layer == 'mod' else ''
+        if parts:
+            self._log_input('%s pressed%s, mapped to %s' % (name, how, '; '.join(parts)))
+        else:
+            self._log_input('%s pressed%s, unmapped' % (name, how), False)
+
+    def _log_axes(self):
+        now = time.monotonic()
+        for side, axes in self.en.raw.items():
+            for ax, v in axes.items():
+                key = (side, ax)
+                last, t0 = self.axlast.get(key, (None, 0.0))
+                if last is None:
+                    self.axlast[key] = (v, 0.0)
+                    continue
+                if abs(v - last) < 0.25 or now - t0 < 0.4:
+                    continue
+                self.axlast[key] = (v, now)
+                cfg = axis_cfg(self.en.profile, side, ax)
+                labs = self._labels(cfg.get('actions', []))
+                if cfg.get('mouse'):
+                    labs.append('mouse %s' % cfg['mouse'])
+                lab = AXIS_LABEL.get(ax, ax)
+                lab = lab[6:] if lab.startswith('Stick ') else lab
+                name = '%s %s moved to %+d%%' % (SIDE_NAME[side], lab, round(v * 100))
+                if labs:
+                    self._log_input('%s, mapped to %s' % (name, ', '.join(labs)))
+                else:
+                    self._log_input('%s, unmapped' % name, False)
+
     # ------------------------------------------------------------- update
     def update(self, dt):
         dt = min(dt, 0.05)
@@ -143,9 +238,11 @@ class Game:
         while self.physbox:
             ev = self.physbox.popleft()
             if ev[0] == 'phys' and ev[3]:
-                self.last_phys = '%s · %s' % (SIDE_NAME[ev[1]], BUTTON_LABEL.get(ev[2], ev[2]))
+                self._log_button(ev[1], ev[2], ev[4] if len(ev) > 4 else False)
             elif ev[0] == 'unknown':
-                self.last_phys = '%s · unmapped input %s' % (SIDE_NAME[ev[1]], ev[2])
+                self._log_input('%s %s pressed, not assigned to a control (use Re-detect)'
+                                % (SIDE_NAME[ev[1]], self._src_name(ev[2])), False)
+        self._log_axes()
         S = self.en.sim
         hb = lambda *n: 1.0 if S.is_held(*n) else 0.0  # noqa
         pitch = S.value('v_pitch') + hb('v_pitch_up') - hb('v_pitch_down')
@@ -168,6 +265,8 @@ class Game:
         vmax = (1200.0 if self.nav else 240.0) * self.limiter * (1.6 if boost else 1.0)
         acc = (90.0 if not self.nav else 300.0) * (2.0 if boost else 1.0)
         cmd = self.R @ np.array([lat, vert, fwd])
+        if not np.all(np.isfinite(self.vel)):
+            self.vel = np.zeros(3)
         if brake:
             self.vel *= math.exp(-2.5 * dt)
         elif self.decoupled:
@@ -180,7 +279,7 @@ class Game:
             dv = tgt - self.vel
             n = np.linalg.norm(dv)
             step = acc * 1.5 * dt
-            self.vel = tgt if n < step else self.vel + dv / n * step
+            self.vel = tgt if n <= step else self.vel + dv / n * step
         self.pos = self.pos + self.vel * dt
         # guns
         self.gun_cd -= dt
@@ -249,7 +348,9 @@ class Game:
             R = R @ rot(np.array([0, 1.0, 0]), math.pi)
         p = self.pos
         if self.third:
-            p = p - R[:, 2] * 45 + R[:, 1] * 12
+            back = -1 if self.en.sim.is_held('v_view_look_behind') else 1
+            p = p - self.R[:, 2] * 75 * back + self.R[:, 1] * 11
+            R = R @ rot(np.array([1.0, 0, 0]), CAM_TILT)   # look slightly down at the ship
         return p, R
 
     def _proj(self, P, cp, R, W, H, f):
@@ -381,24 +482,62 @@ class Game:
 
     def _draw_ship(self, cr, cp, R, W, H, f):
         S = self.R
-        pts = {'n': S @ np.array([0, 0, 14.0]), 'l': S @ np.array([-10, 0, -8.0]), 'r': S @ np.array([10, 0, -8.0]),
-               't': S @ np.array([0, 4, -6.0]), 'b': S @ np.array([0, -2, -8.0])}
-        P = {k: self._proj(self.pos + v, cp, R, W, H, f) for k, v in pts.items()}
-        if any(v is None for v in P.values()):
-            return
-        cr.set_source_rgb(0.75, 0.8, 0.9)
-        cr.set_line_width(1.5)
-        for a, b in (('n', 'l'), ('n', 'r'), ('l', 'r'), ('n', 't'), ('l', 't'), ('r', 't'), ('l', 'b'), ('r', 'b'),
-                     ('n', 'b')):
-            cr.move_to(P[a][0], P[a][1])
-            cr.line_to(P[b][0], P[b][1])
-        cr.stroke()
-        if self.en.sim.is_held('v_afterburner', 'v_boost'):
-            q = self._proj(self.pos - S[:, 2] * 14, cp, R, W, H, f)
-            if q:
-                cr.set_source_rgba(0.4, 0.7, 1.0, 0.8)
-                cr.arc(q[0], q[1], 6, 0, 6.3)
-                cr.fill()
+        light = R @ np.array([-0.4, 0.8, -0.45])   # from the camera's upper left
+        light /= np.linalg.norm(light)
+        polys = []
+        for pts, col, two in SHIP:
+            loc = [(_V[p] if isinstance(p, str) else np.array(p, float)) for p in pts]
+            w = [self.pos + S @ v for v in loc]
+            n = np.cross(loc[1] - loc[0], loc[2] - loc[0])
+            n = S @ (n / (np.linalg.norm(n) or 1))
+            c = sum(w) / len(w)
+            if np.dot(n, c - (self.pos + S @ SHIP_CENTRE)) < 0:
+                n = -n
+            facing = np.dot(n, cp - c) > 0
+            if not facing and not two:
+                continue
+            if not facing:
+                n = -n
+            q = [self._proj(v, cp, R, W, H, f) for v in w]
+            if any(v is None for v in q):
+                continue
+            k = 0.35 + 0.65 * max(0.0, float(np.dot(n, light)))
+            polys.append((np.linalg.norm(c - cp), q, tuple(min(1, x * k) for x in col)))
+        polys.sort(key=lambda t: -t[0])
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        cr.set_line_width(0.8)
+        for _, q, col in polys:
+            cr.move_to(q[0][0], q[0][1])
+            for v in q[1:]:
+                cr.line_to(v[0], v[1])
+            cr.close_path()
+            cr.set_source_rgb(*col)
+            cr.fill_preserve()
+            cr.set_source_rgba(0, 0, 0, 0.35)
+            cr.stroke()
+        # engines
+        thr = max(0.0, getattr(self, 'inputs', {}).get('fwd', 0.0))
+        boost = self.en.sim.is_held('v_afterburner', 'v_boost')
+        for x in (-1.7, 1.7):
+            q = self._proj(self.pos + S @ np.array([x, 0.8, -10.3]), cp, R, W, H, f)
+            if not q:
+                continue
+            r = f * (1.2 + 1.6 * thr + (1.5 if boost else 0)) / q[2]
+            g = cairo.RadialGradient(q[0], q[1], 0, q[0], q[1], r * 2.2)
+            g.add_color_stop_rgba(0, 0.9, 0.95, 1.0, 0.95)
+            g.add_color_stop_rgba(0.35, 0.35, 0.65, 1.0, 0.6 + 0.3 * thr)
+            g.add_color_stop_rgba(1, 0.2, 0.4, 1.0, 0)
+            cr.set_source(g)
+            cr.arc(q[0], q[1], r * 2.2, 0, 2 * math.pi)
+            cr.fill()
+        # navigation lights
+        if self.lights:
+            for x, col in ((-15.2, (1, 0.2, 0.2)), (15.2, (0.2, 1, 0.3))):
+                q = self._proj(self.pos + S @ np.array([x, -0.4, -9.3]), cp, R, W, H, f)
+                if q:
+                    cr.set_source_rgb(*col)
+                    cr.arc(q[0], q[1], max(2, f * 0.35 / q[2]), 0, 2 * math.pi)
+                    cr.fill()
 
     def _text(self, cr, x, y, s, size=13, color=(0.85, 0.9, 1.0), bold=False):
         cr.select_font_face('Sans', cairo.FONT_SLANT_NORMAL,
@@ -411,6 +550,10 @@ class Game:
     def _hud(self, cr, W, H, f, cp, R, connected):
         hud = (0.45, 1.0, 0.75)
         cx, cy = W / 2, H / 2
+        if self.third:
+            q = self._proj(self.pos + self.R[:, 2] * 900, cp, R, W, H, f)
+            if q:
+                cx, cy = q[0], q[1]
         cr.set_source_rgba(*hud, 0.8)
         cr.set_line_width(1.5)
         for a, b in (((-18, 0), (-6, 0)), ((6, 0), (18, 0)), ((0, -18), (0, -6)), ((0, 6), (0, 18))):
@@ -463,9 +606,6 @@ class Game:
         now = time.monotonic()
         xr = W - 20
         y = 60
-        if self.last_phys:
-            self._text(cr, xr - self._w(cr, self.last_phys, s), y, self.last_phys, s, (0.7, 0.75, 0.85))
-            y += s * 1.8
         for text, catg, t0, kind in list(self.log):
             a = max(0.0, 1 - (now - t0) / 6)
             if a <= 0:
@@ -481,10 +621,29 @@ class Game:
             cr.move_to(xr - w, y)
             cr.show_text(text)
             y += s * 1.9
+        # input log: every button press and axis move, newest at the bottom
+        lines = [l for l in self.inlog if now - l[1] < 10]
+        ly = 30 + s * 4.2
+        lx = 20
+        for text, t0, mapped in lines:
+            a = max(0.0, min(1.0, 1.5 - (now - t0) / 8))
+            if len(text) > 140:
+                text = text[:137] + '...'
+            w = self._w(cr, text, s * 0.95)
+            cr.set_source_rgba(0, 0, 0, 0.5 * a)
+            cr.rectangle(lx - 6, ly - s * 1.0, w + 12, s * 1.4)
+            cr.fill()
+            col = (0.85, 0.92, 1.0) if mapped else (1.0, 0.62, 0.45)
+            cr.select_font_face('Sans', 0, 0)
+            cr.set_font_size(s * 0.95)
+            cr.set_source_rgba(*col, a)
+            cr.move_to(lx, ly)
+            cr.show_text(text)
+            ly += s * 1.55
         if not connected:
             msg = 'No VKB sticks found — plug them in'
             self._text(cr, cx - self._w(cr, msg, s * 1.6, True) / 2, cy - 60, msg, s * 1.6, (1, 0.5, 0.4), True)
-        hint = 'R: reset  ·  fly through the green gates  ·  fire at the red drones'
+        hint = 'R: reset  ·  V: chase / cockpit view  ·  fly through the green gates  ·  fire at the red drones'
         self._text(cr, cx - self._w(cr, hint, s * 0.9) / 2, H - 14, hint, s * 0.9, (0.5, 0.55, 0.6))
 
     @staticmethod

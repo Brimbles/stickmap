@@ -543,6 +543,9 @@ class Window(Adw.ApplicationWindow):
             if kv in (Gdk.KEY_r, Gdk.KEY_R):
                 self.game.reset()
                 return True
+            if kv in (Gdk.KEY_v, Gdk.KEY_V):
+                self.game.third = not self.game.third
+                return True
             return False
         keys.connect('key-pressed', key)
         self.fly_area.add_controller(keys)

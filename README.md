@@ -19,7 +19,9 @@ game for trying out your controls.
   hidden from the game, so there are no double inputs. No vJoy, no kernel modules, no root.
 - **Test flight.** A small space sandbox driven by the same Star Citizen actions your sticks
   trigger: fly through gates, shoot drones, fire missiles, try decoupled mode, boost and brake.
-  Every action pops up on screen so you can check each binding.
+  You see your ship from behind (press **V** for the cockpit view). Every button press and axis
+  move is written on screen, for example *Right stick button 1 (Main trigger stage 1) pressed,
+  mapped to Weapon Preset - Fire*, or *unmapped*.
 - **Binding charts.** Export a PDF (an A3 overview plus a full table per stick) and PNG images,
   colour-coded by category.
 - **Joystick Gremlin import.** Load a Gremlin (R13/R14) profile together with the Star Citizen
@@ -63,12 +65,14 @@ it). The list of actions is read from your Star Citizen install, so the game mus
 ### Trying out your controls
 
 1. Open StickMap. The header should show **Left ✔ Right ✔**.
-2. On the **Mappings** tab, press a button or hat on either stick. Its box lights up green on
-   the chart and the editor on the right jumps to it. Move an axis to see its bar move in the
+2. On the **Mappings** tab, press a button or hat on either stick. The control lights up green
+   on the drawing of the stick, its box on the chart lights up, and the editor on the right jumps
+   to it. Move an axis to see its bar move in the
    *Axes* box.
-3. On the **Test flight** tab, fly around. The top-right corner shows the physical control you
-   pressed, followed by each Star Citizen action it triggered, colour-coded by category.
-   **R** resets the scene.
+3. On the **Test flight** tab, fly around. Top left lists every button you press and axis you
+   move, with the button number and what it's mapped to (orange when it isn't mapped). Top right
+   shows each Star Citizen action as it fires, colour-coded by category. **R** resets the
+   scene and **V** switches between the chase and cockpit views.
 
 ## Set up Star Citizen (once)
 
