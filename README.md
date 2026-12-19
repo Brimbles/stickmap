@@ -24,6 +24,10 @@ game for trying out your controls.
   mapped to Weapon Preset - Fire*, or *unmapped*.
 - **Binding charts.** Export a PDF (an A3 overview plus a full table per stick) and PNG images,
   colour-coded by category.
+- **A picture of your stick.** If the binding pack you import has a photo of the NXT EVO in its
+  charts (Sub's pack does), StickMap uses that photo on the charts and in the editor, with each
+  control glowing as you press it. The photo stays on your machine in `~/.config/stickmap/`.
+  Without one you get a drawing of the stick (shown in the screenshots here).
 - **Joystick Gremlin import.** Load a Gremlin (R13/R14) profile together with the Star Citizen
   layout it was made for, such as a downloaded binding pack. Tested with *Sub's Curated
   Bindings – Enhanced 4.8.0 for dual Gladiator NXT*.

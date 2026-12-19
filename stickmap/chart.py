@@ -9,6 +9,7 @@ from .model import (SIDES, SIDE_NAME, GROUPS, BUTTON_LABEL, AXIS_LABEL, LAYERS, 
                     slot, effective_layer, axis_cfg, short_label, BUTTON_IDS, AXIS_IDS)
 from .sc import CAT_COLORS
 from .stickart import draw_stick
+from . import stickphoto
 
 DARK = dict(bg=(0.07, 0.08, 0.10), panel=(0.10, 0.11, 0.14), box=(0.14, 0.16, 0.20), boxline=(0.27, 0.30, 0.37),
             text=(0.90, 0.92, 0.95), dim=(0.55, 0.58, 0.65), accent=(1.0, 0.66, 0.15), grip=(0.22, 0.24, 0.29),
@@ -250,7 +251,15 @@ def draw_panel(cr, x, y, w, h, side, profile, cat, theme=DARK, live=None, sel=No
     gy, gh = top + avail * 0.03, min(avail * 0.9, gw * 3.4)
     down = (live or {}).get('down', {}).get(side, set())
     lit = {g[0] for g in GROUPS if any(c in down for c in g[2])}
-    P = draw_stick(cr, gx, gy, gw, gh, side, theme, lit)
+    photo = stickphoto.load()
+    if photo:
+        gap = w - 2 * margin - 2 * colw
+        pw = max(w * 0.26, gap * 1.3)  # the photo's corners are empty, so its edges can tuck under the boxes
+        shift = pw * 0.07 * (1 if side == 'R' else -1)  # the grip sits left of the photo's centre
+        P, anchors = stickphoto.draw_photo(cr, photo, x + (w - pw) / 2 + shift, top + avail * 0.02, pw, avail * 0.96,
+                                           side, theme, lit)
+    else:
+        P, anchors = draw_stick(cr, gx, gy, gw, gh, side, theme, lit), ANCHOR
     pad = fs * 0.55
 
     for col, xcol in ((OUTER, xout), (INNER, xin)):
@@ -264,7 +273,7 @@ def draw_panel(cr, x, y, w, h, side, profile, cat, theme=DARK, live=None, sel=No
             is_sel = sel and sel[0] == side and sel[1] == gid
             is_hover = hover and hover[0] == side and hover[1] == gid
             # leader line
-            ax, ay = P(*ANCHOR[gid])
+            ax, ay = P(*anchors[gid])
             ex = xcol + colw if xcol < ax else xcol
             ey = yy + min(bh / 2, fs * 2)
             cr.set_source_rgba(*theme['gripline'], 0.9)

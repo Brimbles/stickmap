@@ -8,6 +8,7 @@ gi.require_version('Adw', '1')
 gi.require_version('Graphene', '1.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Graphene
 
+from . import stickphoto
 from . import model, sc, chart, gremlin, integrate
 from .model import (SIDES, SIDE_NAME, GROUPS, GROUP_OF, BUTTON_LABEL, AXIS_LABEL, slot, axis_cfg, source_of)
 from .engine import Engine
@@ -705,6 +706,10 @@ class Window(Adw.ApplicationWindow):
                 return
             self.profile = prof
             model.save_profile(prof, model.IMPORTED_PATH)
+            try:
+                stickphoto.extract_from(f.get_path())
+            except (OSError, ValueError, zipfile.BadZipFile):
+                pass
             self.name_row.set_text(prof.get('name', ''))
             self.changed()
             self._refresh_setup()
